@@ -1,29 +1,41 @@
 # reserve-stable
 
-> A pegged-pair pool that pays arbitrageurs to rebalance it, out of a fund it filled while going wrong.
+> A Uniswap v4 hook (Solidity, Foundry) for pegged pairs that prices at parity plus a signed spread and pays arbitrageurs a rebate from a stability fund filled by its own imbalance surcharge. Unaudited.
 
 # ReserveStable
 
-**A pegged-pair pool that pays arbitrageurs to rebalance it, out of a fund it filled while going wrong.**
-
-A production Uniswap v4 hook. It holds no funds and takes no fee for itself. No owner, no pause switch, no upgrade path.
+ReserveStable is a Uniswap v4 hook (Solidity, Foundry) for pegged pairs such as two stablecoins. It replaces the swap curve with parity plus a signed spread: a trade that takes from the scarce side pays a surcharge, and a trade that takes from the abundant side earns a rebate, capped by a stability fund that only the surcharge fills. **Unaudited.**
 
 - **Site:** https://reserve-stable.pages.dev
 - **Catalogue:** https://hookforge.pages.dev
 - **Contract:** [`src/hooks/ReserveStableHook.sol`](src/hooks/ReserveStableHook.sol)
 - **Licence:** Apache-2.0
 
+## What it does
+
+| | |
+|---|---|
+| Callbacks | `beforeInitialize`, `beforeAddLiquidity`, `beforeRemoveLiquidity`, `beforeSwap`, `beforeSwapReturnsDelta` (address mask `0x2a88`) |
+| Swap pricing | Replaces the v4 curve (it is a custom-curve hook on OpenZeppelin's `BaseCustomCurve`). Constant sum at parity, plus a signed spread in basis points. |
+| Scarce side | Taking the side that is below half the pool pays `baseSpreadBps` up to `maxSpreadBps`. The part above the base is added to `stabilityFund`. |
+| Abundant side | Taking the side that is above half the pool pays `baseSpreadBps` minus a rebate of up to `maxRebateBps`, and the rebate is capped by `stabilityFund`. |
+| Floor | A swap that would leave either side below `minSideBps` of the pool reverts `BreaksFloor`. |
+| Liquidity | No ticks. Providers use the hook's own `addLiquidity` and `removeLiquidity` and hold fungible ERC-20 shares. Liquidity added through the `PoolManager` reverts `LiquidityOnlyViaHook`. |
+| Where the funds sit | The hook holds both reserves as ERC-6909 claims on the `PoolManager`. `stabilityFund` is a counter in normalized units, not a separate escrow. |
+| Pools served | One. The first pool initialized with the hook is bound. |
+| Admin | No owner, no pause switch, no upgrade path. All parameters are constructor arguments. |
+
 ## How it works
 
-Every stable pool in production prices with a curve that is flat near parity and steep away from it, and every one of them shares a defect: the only force restoring balance is the price the curve happens to quote. When one side runs low, the pool makes it expensive to take more, and then it waits. Nothing pays anybody to bring the missing side back.
+Stable pools of the Curve StableSwap kind price with a curve that is flat near parity and steep away from it, and they share a limitation: the only force restoring balance is the price the curve happens to quote. When one side runs low, the pool makes it expensive to take more, and then it waits. Nothing pays anybody to bring the missing side back.
 
 Arbitrage does it eventually, if an external venue happens to make it worth doing, and if it does not, the pool sits lopsided with its deep side useless and its shallow side unusable. This pool prices at parity and adjusts with a signed spread rather than a curve. A trade that takes from the scarce side pays a spread that grows as that side gets scarcer, from `baseSpreadBps` up to `maxSpreadBps`.
 
-That much is ordinary. The part that is not: everything charged above the base rate goes into an explicit stability fund rather than to the providers, and a trade that takes from the *abundant* side is paid a rebate out of that fund. Restoring the balance is not merely cheaper than breaking it, it is profitable, and it is profitable in exact proportion to how badly the pool needs it.
+That much is ordinary. The part that is not: the surcharge above the base rate is tracked in an explicit stability fund, and a trade that takes from the *abundant* side is paid a rebate, never more than that fund holds. Restoring the balance is not merely cheaper than breaking it, it can be profitable, and the reward grows with how badly the pool needs it.
 
-The fund is what makes this safe rather than a subsidy with no source. It only ever grows from spread charged above the base rate, and no rebate can exceed it, so across any sequence of trades the pool pays out strictly less than it took in for this purpose. Providers cannot be made worse off than they would have been in the same pool charging a flat `baseSpreadBps` and nothing else, which is a property, not an aspiration: it follows from the fund being a separate balance that a rebate can only draw down.
+The fund is what stops this being a subsidy with no source. It only ever grows from spread charged above the base rate, and no rebate can exceed it, so the pool never pays out more in rebates than it collected in surcharge. The fund is a counter, not a separate pot of tokens: all the tokens sit in the hook's reserves and LP shares redeem pro rata against them. Because the cap is on the counter, a rebate is paid out of what the surcharge already added to the reserves.
 
-The round trip does not pay either. `maxRebateBps` is capped at `maxSpreadBps - baseSpreadBps` at construction, so breaking the balance and restoring it costs the base spread twice and recovers at most what breaking it paid in. The fund is also empty when the pool is balanced, which is exactly when a round-tripper would want to start.
+The round trip does not pay either. `maxRebateBps` is capped at `maxSpreadBps - baseSpreadBps` at construction, so a rebalancing trade can recover at most the surcharge that built up the fund, and the fund is empty while the pool is balanced. `test_aRoundTripLosesMoney` checks that breaking the balance and then selling back exactly what was received ends with less than it started.
 
 Underneath both of those sits a floor: no swap may leave either side holding less than `minSideBps` of the pool. That is the band. A pegged pool that will sell the last unit of one side at any price is a pool that can be emptied, and no spread schedule fixes that, because the last unit is worth more than any finite fee.
 
@@ -39,18 +51,62 @@ Only sound for a genuinely pegged pair. The fund is denominated in normalized un
 
 ## Using it
 
-Uniswap v4 removed `hookData` from `initialize`, so per-pool parameters arrive out of band. Fix them for a pool key whose pool does not exist yet, then initialize. Nobody can change them afterwards, including you.
+Every parameter is a constructor argument, fixed for the life of the deployment.
 
 ```solidity
-// This hook needs no configuration.
+// Deployed at a CREATE2 address whose low bits are 0x2a88 (script/Deploy.s.sol mines the salt).
+// Example: currency0 has 6 decimals, currency1 has 18.
+ReserveStableHook hook = new ReserveStableHook{salt: salt}(
+    poolManager,
+    1e6,      // unit0: one whole currency0
+    1e18,     // unit1: one whole currency1
+    4,        // baseSpreadBps: 0.04% at parity
+    200,      // maxSpreadBps: 2.00% as a side runs out
+    196,      // maxRebateBps: at most maxSpreadBps - baseSpreadBps
+    0.25e18,  // halfPointWad
+    500,      // minSideBps: neither side below 5% of the pool
+    "Reserve Stable LP",
+    "RSTBL-LP"
+);
 
-poolManager.initialize(key, startingSqrtPriceX96);
+PoolKey memory key = PoolKey(currency0, currency1, 0, 60, IHooks(address(hook)));
+poolManager.initialize(key, startingSqrtPriceX96);   // binds this pool to the hook
 ```
 
+The test suite uses fee `0` and tick spacing `60` for the pool key. Liquidity goes through the hook, after approving both tokens to the hook:
+
+```solidity
+IERC20(token0).approve(address(hook), type(uint256).max);
+IERC20(token1).approve(address(hook), type(uint256).max);
+
+hook.addLiquidity(BaseCustomAccounting.AddLiquidityParams({
+    amount0Desired: 100e6, amount1Desired: 100e18,
+    amount0Min: 0, amount1Min: 0,
+    deadline: block.timestamp + 1,
+    tickLower: 0, tickUpper: 0,          // unused, no ticks
+    userInputSalt: bytes32(0)
+}));
+
+hook.removeLiquidity(BaseCustomAccounting.RemoveLiquidityParams({
+    liquidity: shares, amount0Min: 0, amount1Min: 0,
+    deadline: block.timestamp + 1,
+    tickLower: 0, tickUpper: 0, userInputSalt: bytes32(0)
+}));
+```
+
+Swaps go through any v4 router. To read the price first, call `hook.quote(zeroForOne, exactInput, amount)`, `hook.adjustmentBps(zeroForOne)` (the marginal spread, negative when it is a rebate), `hook.stabilityFund()` and `hook.normalizedReserves()`.
 
 ### Parameters
 
-This hook takes no per-pool configuration.
+| Constructor argument | Meaning | Limits |
+|---|---|---|
+| `unit0`, `unit1` | One whole unit of each currency (`10 ** decimals`), used to normalize reserves to 18 decimals | A power of ten up to `1e18`, else `InvalidUnit` |
+| `baseSpreadBps` | Spread at parity, in basis points | Below `maxSpreadBps`, else `InvalidSpread` |
+| `maxSpreadBps` | Spread as the outgoing side approaches empty | At most `1000` (10%), else `InvalidSpread` |
+| `maxRebateBps` | Largest rebate a rebalancing trade can earn | At most `maxSpreadBps - baseSpreadBps`, else `RebateTooLarge` |
+| `halfPointWad` | Imbalance (as a fraction of half the pool, 1e18 = 100%) at which the spread or rebate is halfway to its cap | Not zero, else `InvalidHalfPoint` |
+| `minSideBps` | Smallest share of the pool either side may be left with | Above 0 and below 5000, else `InvalidFloor` |
+| `shareName`, `shareSymbol` | Name and symbol of the LP share token | None |
 
 ## What it reverts with
 
@@ -116,7 +172,7 @@ forge build
 forge test
 ```
 
-Foundry 1.7 or newer, Solidity 0.8.26, EVM version `cancun` (Uniswap v4 requires transient storage).
+Solidity 0.8.26, EVM version `cancun` (Uniswap v4 requires transient storage). Tested with Foundry 1.10.1.
 
 ## Deploy
 
@@ -128,14 +184,52 @@ forge script script/Deploy.s.sol --rpc-url $RPC_URL
 forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast --verify
 ```
 
-Needs `PRIVATE_KEY` in the environment and a funded deployer on the target chain. See [`docs/deploying.md`](docs/deploying.md).
+Needs `PRIVATE_KEY` and the pool terms in the environment (`UNIT0`, `UNIT1`, `BASE_SPREAD_BPS`, `MAX_SPREAD_BPS`, `MAX_REBATE_BPS`, `HALF_POINT_WAD`, `MIN_SIDE_BPS`, `SHARE_NAME`, `SHARE_SYMBOL`; see `.env.example`, and a missing one stops the script) and a funded deployer on the target chain. See [`docs/deploying.md`](docs/deploying.md).
 
 ## Status
 
-**Unaudited.** Built to an audited shape, on OpenZeppelin's audited hook bases, and tested against a real `PoolManager`. No third party has reviewed it. Read "where it does not help" above before putting money behind it.
+**Unaudited.** Built on OpenZeppelin's `uniswap-hooks` base contracts and tested against a real `PoolManager` with 24 hook tests and 2 deploy-script tests. No third party has reviewed it. Read "where it does not help" above before putting money behind it.
 
 Not affiliated with Uniswap Labs.
 
-## Star History
+## FAQ
 
-[![Star History Chart](https://api.star-history.com/svg?repos=nirholas/reserve-stable&type=Date)](https://www.star-history.com/#nirholas/reserve-stable&Date)
+### What does ReserveStable do?
+
+It prices swaps on a pegged pair at parity plus a signed spread instead of a curve. Taking the scarce side costs more (up to `maxSpreadBps`), and taking the abundant side is paid a rebate (up to `maxRebateBps`) out of a stability fund, so restoring balance is cheaper than breaking it.
+
+### How is the spread computed?
+
+From how far the outgoing side sits below or above half the pool, measured at the midpoint of the trade so a single large trade pays for how far it moves the pool. The surcharge rises from `baseSpreadBps` toward `maxSpreadBps`, and the rebate toward `maxRebateBps`, along a saturating curve whose halfway point is `halfPointWad`.
+
+### Where does the stability fund live?
+
+`stabilityFund` is a counter, in normalized 18-decimal units. It rises by the surcharge a trade paid above the base spread and falls by the rebate a trade received. The tokens themselves stay in the hook's reserves, and LP shares redeem pro rata against all of the reserves. The counter only limits how much rebate the pool will ever pay: a rebate larger than the fund is cut down to it, and `FundInsolvent` is the revert if the bookkeeping ever disagreed.
+
+### Can a round trip make money?
+
+The tests say no: `test_aRoundTripLosesMoney` pushes the pool out of balance and sells back exactly what it received, and the trader ends up with less. `maxRebateBps` cannot exceed `maxSpreadBps - baseSpreadBps`, so a rebalancing trade recovers at most what the surcharge took.
+
+### How do I add and remove liquidity?
+
+Call the hook's `addLiquidity` and `removeLiquidity` (after approving both tokens to the hook). Deposits come in at the pool's current ratio and mint ERC-20 shares. The first deposit mints `sqrt(amount0 * amount1)` shares minus 1000 that stay locked in the hook. Adding or removing liquidity through the `PoolManager` reverts `LiquidityOnlyViaHook`.
+
+### Can one deployment serve several pools?
+
+No. The first pool initialized with the hook is bound, and a second initialization reverts `AlreadyInitialized`.
+
+### What stops one side being drained?
+
+The floor. A swap that would leave either side below `minSideBps` of the pool reverts `BreaksFloor`. It must be below 50% (`InvalidFloor`).
+
+### Is it safe for any token pair?
+
+No. It treats the two assets as interchangeable, which is only true while the peg holds. If one asset depegs, the pool still pays a rebate for taking the good side. Pair it with a depeg guard. It also never moves the v4 pool price, so it publishes no oracle.
+
+### Is it audited?
+
+No. Nobody outside this repository has reviewed it. Read the contract, "Where it does not help" above and `test/ReserveStableHook.t.sol` first.
+
+### How do I deploy it and run the tests?
+
+`forge test` runs the suite (26 tests passed with Foundry 1.10.1 on 2026-12-10). To deploy, set `PRIVATE_KEY` and the nine pool terms listed above and run `forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast`. The script mines the CREATE2 salt for the `0x2a88` address bits.
