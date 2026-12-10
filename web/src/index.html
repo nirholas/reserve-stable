@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ReserveStable: A pegged-pair pool that pays arbitrageurs to rebalance it, out of a fund it filled while going wrong</title>
-<meta name="description" content="A pegged-pair pool that pays arbitrageurs to rebalance it, out of a fund it filled while going wrong.">
+<title>ReserveStable: Uniswap v4 hook that pays arbitrageurs to rebalance a pegged pool</title>
+<meta name="description" content="ReserveStable is an unaudited Uniswap v4 hook for pegged pairs. It prices at parity plus a signed spread and pays a rebate for restoring balance, capped by a stability fund that its own surcharge fills.">
 <link rel="canonical" href="https://reserve-stable.pages.dev/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#07080b">
@@ -12,20 +12,20 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="ReserveStable">
 <meta property="og:title" content="ReserveStable">
-<meta property="og:description" content="A pegged-pair pool that pays arbitrageurs to rebalance it, out of a fund it filled while going wrong.">
+<meta property="og:description" content="ReserveStable is an unaudited Uniswap v4 hook for pegged pairs. It prices at parity plus a signed spread and pays a rebate for restoring balance, capped by a stability fund that its own surcharge fills.">
 <meta property="og:url" content="https://reserve-stable.pages.dev/">
 <meta property="og:image" content="https://reserve-stable.pages.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="ReserveStable">
-<meta name="twitter:description" content="A pegged-pair pool that pays arbitrageurs to rebalance it, out of a fund it filled while going wrong.">
+<meta name="twitter:description" content="ReserveStable is an unaudited Uniswap v4 hook for pegged pairs. It prices at parity plus a signed spread and pays a rebate for restoring balance, capped by a stability fund that its own surcharge fills.">
 <meta name="twitter:image" content="https://reserve-stable.pages.dev/og.png">
 
 <link rel="stylesheet" href="/assets/site.css">
 <link rel="alternate" type="text/plain" title="For language models" href="/llms.txt">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"ReserveStable","description":"A pegged-pair pool that pays arbitrageurs to rebalance it, out of a fund it filled while going wrong.","url":"https://reserve-stable.pages.dev","codeRepository":"https://github.com/nirholas/reserve-stable","programmingLanguage":"Solidity","runtimePlatform":"Ethereum Virtual Machine","license":"https://www.apache.org/licenses/LICENSE-2.0","keywords":"curve, stablecoin, custom-curve, rebalancing, no-admin","isPartOf":{"@type":"WebSite","name":"HookForge","url":"https://hookforge.pages.dev"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"ReserveStable","description":"ReserveStable is an unaudited Uniswap v4 hook for pegged pairs. It prices at parity plus a signed spread and pays a rebate for restoring balance, capped by a stability fund that its own surcharge fills.","url":"https://reserve-stable.pages.dev","codeRepository":"https://github.com/nirholas/reserve-stable","programmingLanguage":"Solidity","runtimePlatform":"Ethereum Virtual Machine","license":"https://www.apache.org/licenses/LICENSE-2.0","keywords":"curve, stablecoin, custom-curve, rebalancing, no-admin","isPartOf":{"@type":"WebSite","name":"HookForge","url":"https://hookforge.pages.dev"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -72,12 +72,12 @@
 
   <section class="shell">
     <h2 id="how">How it works</h2>
-      <p>Every stable pool in production prices with a curve that is flat near parity and steep away from it, and every one of them shares a defect: the only force restoring balance is the price the curve happens to quote. When one side runs low, the pool makes it expensive to take more, and then it waits. Nothing pays anybody to bring the missing side back.</p>
-      <p>Arbitrage does it eventually, if an external venue happens to make it worth doing, and if it does not, the pool sits lopsided with its deep side useless and its shallow side unusable. This pool prices at parity and adjusts with a signed spread rather than a curve. A trade that takes from the scarce side pays a spread that grows as that side gets scarcer, from `baseSpreadBps` up to `maxSpreadBps`.</p>
-      <p>That much is ordinary. The part that is not: everything charged above the base rate goes into an explicit stability fund rather than to the providers, and a trade that takes from the *abundant* side is paid a rebate out of that fund. Restoring the balance is not merely cheaper than breaking it, it is profitable, and it is profitable in exact proportion to how badly the pool needs it.</p>
-      <p>The fund is what makes this safe rather than a subsidy with no source. It only ever grows from spread charged above the base rate, and no rebate can exceed it, so across any sequence of trades the pool pays out strictly less than it took in for this purpose. Providers cannot be made worse off than they would have been in the same pool charging a flat `baseSpreadBps` and nothing else, which is a property, not an aspiration: it follows from the fund being a separate balance that a rebate can only draw down.</p>
-      <p>The round trip does not pay either. `maxRebateBps` is capped at `maxSpreadBps - baseSpreadBps` at construction, so breaking the balance and restoring it costs the base spread twice and recovers at most what breaking it paid in. The fund is also empty when the pool is balanced, which is exactly when a round-tripper would want to start.</p>
-      <p>Underneath both of those sits a floor: no swap may leave either side holding less than `minSideBps` of the pool. That is the band. A pegged pool that will sell the last unit of one side at any price is a pool that can be emptied, and no spread schedule fixes that, because the last unit is worth more than any finite fee.</p>
+      <p>Stable pools of the Curve StableSwap kind price with a curve that is flat near parity and steep away from it, and they share a limitation: the only force restoring balance is the price the curve happens to quote. When one side runs low, the pool makes it expensive to take more, and then it waits. Nothing pays anybody to bring the missing side back.</p>
+      <p>Arbitrage does it eventually, if an external venue happens to make it worth doing, and if it does not, the pool sits lopsided with its deep side useless and its shallow side unusable. This pool prices at parity and adjusts with a signed spread rather than a curve. A trade that takes from the scarce side pays a spread that grows as that side gets scarcer, from <code>baseSpreadBps</code> up to <code>maxSpreadBps</code>.</p>
+      <p>That much is ordinary. The part that is not: the surcharge above the base rate is tracked in an explicit stability fund, and a trade that takes from the <em>abundant</em> side is paid a rebate, never more than that fund holds. Restoring the balance is not merely cheaper than breaking it, it can be profitable, and the reward grows with how badly the pool needs it.</p>
+      <p>The fund is what stops this being a subsidy with no source. It only ever grows from spread charged above the base rate, and no rebate can exceed it, so the pool never pays out more in rebates than it collected in surcharge. The fund is a counter, not a separate pot of tokens: all the tokens sit in the hook's reserves and LP shares redeem pro rata against them. Because the cap is on the counter, a rebate is paid out of what the surcharge already added to the reserves.</p>
+      <p>The round trip does not pay either. <code>maxRebateBps</code> is capped at <code>maxSpreadBps - baseSpreadBps</code> at construction, so a rebalancing trade can recover at most the surcharge that built up the fund, and the fund is empty while the pool is balanced. <code>test_aRoundTripLosesMoney</code> checks that breaking the balance and then selling back exactly what was received ends with less than it started.</p>
+      <p>Underneath both of those sits a floor: no swap may leave either side holding less than <code>minSideBps</code> of the pool. That is the band. A pegged pool that will sell the last unit of one side at any price is a pool that can be emptied, and no spread schedule fixes that, because the last unit is worth more than any finite fee.</p>
       <p>Reserves are normalized to eighteen decimals from the units given at construction, so a six-decimal stablecoin and an eighteen-decimal one are compared correctly rather than off by a factor of a trillion.</p>
 
     <div class="callout callout--prior"><h3>Prior art</h3><p>Curve's StableSwap and the v4 hooks that reimplement it quote a flat-then-steep curve. Frax's AMOs, Angle's transmuter and Reflexer's redemption rate move a peg by minting or by changing a target, all with a governed controller. Dynamic-fee hooks price imbalance in one direction only, because a fee cannot be negative.</p>
@@ -87,25 +87,41 @@
 
     <h2 id="using">Using it</h2>
     <p>
-      Uniswap v4 removed <code>hookData</code> from <code>initialize</code>, so per-pool parameters arrive out of band.
-      Fix them for a pool key whose pool does not exist yet, then initialize. Nobody can change them afterwards,
-      including you.
+      Every parameter is a constructor argument, fixed for the life of the deployment. Providers add and remove
+      liquidity through the hook (<code>addLiquidity</code>, <code>removeLiquidity</code>) and hold ERC-20 shares;
+      liquidity added through the <code>PoolManager</code> reverts <code>LiquidityOnlyViaHook</code>. The hook serves
+      one pool and holds both reserves as ERC-6909 claims. <code>stabilityFund</code> is a counter, not a separate escrow.
     </p>
-    <pre><code>poolManager.initialize(key, startingSqrtPriceX96);</code></pre>
-    
+    <pre><code>ReserveStableHook hook = new ReserveStableHook{salt: salt}(
+    poolManager,
+    1e6, 1e18,          // unit0, unit1: one whole unit of each currency
+    4, 200, 196,        // baseSpreadBps, maxSpreadBps, maxRebateBps
+    0.25e18, 500,       // halfPointWad, minSideBps
+    "Reserve Stable LP", "RSTBL-LP"
+);
+poolManager.initialize(key, startingSqrtPriceX96);   // binds this pool to the hook</code></pre>
 
     <h3>Parameters</h3>
-    <p>This hook takes no per-pool configuration.</p>
+    <table>
+      <thead><tr><th>Constructor argument</th><th>Meaning</th><th>Limits</th></tr></thead>
+      <tbody>
+        <tr><td><code>unit0</code>, <code>unit1</code></td><td>One whole unit of each currency, to normalize reserves to 18 decimals</td><td>A power of ten up to 1e18, else <code>InvalidUnit</code></td></tr>
+        <tr><td><code>baseSpreadBps</code></td><td>Spread at parity, in basis points</td><td>Below <code>maxSpreadBps</code>, else <code>InvalidSpread</code></td></tr>
+        <tr><td><code>maxSpreadBps</code></td><td>Spread as the outgoing side approaches empty</td><td>At most 1000, else <code>InvalidSpread</code></td></tr>
+        <tr><td><code>maxRebateBps</code></td><td>Largest rebate a rebalancing trade can earn</td><td>At most <code>maxSpreadBps - baseSpreadBps</code>, else <code>RebateTooLarge</code></td></tr>
+        <tr><td><code>halfPointWad</code></td><td>Imbalance at which the spread or rebate is halfway to its cap (1e18 is 100%)</td><td>Not zero, else <code>InvalidHalfPoint</code></td></tr>
+        <tr><td><code>minSideBps</code></td><td>Smallest share of the pool either side may be left with</td><td>Above 0 and below 5000, else <code>InvalidFloor</code></td></tr>
+      </tbody>
+    </table>
 
     <h3>From TypeScript</h3>
-    <pre><code>npm i @hookforge/sdk
-
+    <pre><code>// @hookforge/sdk is not on npm yet: build it from a clone of the HookForge repository
 import {getHook, hookAddress, poolKeyFor} from "@hookforge/sdk";
 
 const hook = getHook("reserve-stable");
 const key  = poolKeyFor({
   hook: hookAddress("reserve-stable", 8453),   // Base
-  currencyA: USDC, currencyB: WETH,
+  currencyA: TOKEN_A, currencyB: TOKEN_B,
   tickSpacing: 60,
 });</code></pre>
 
