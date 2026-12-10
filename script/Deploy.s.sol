@@ -30,46 +30,55 @@ import {ReserveStableHook} from "src/hooks/ReserveStableHook.sol";
  * Salt mining is a view loop that never reaches the chain, but it does consume script gas; some chains need
  * `--gas-limit 30000000000` or it fails with `EvmError: OutOfGas` inside the miner.
  *
- * Requires `PRIVATE_KEY` in the environment (or `--account` / `--ledger`). Re-running is safe: a hook already
+ * Requires the pool terms in the environment (`UNIT0`, `UNIT1`, `BASE_SPREAD_BPS`, `MAX_SPREAD_BPS`,
+ * `MAX_REBATE_BPS`, `HALF_POINT_WAD`, `MIN_SIDE_BPS`, `SHARE_NAME`, `SHARE_SYMBOL`; see `.env.example`) and
+ * `PRIVATE_KEY` (or `--account` / `--ledger`). Re-running is safe: a hook already
  * deployed at its mined address is reported and skipped rather than redeployed.
  */
 contract DeployReserveStable is Script {
     uint160 internal constant FLAGS = uint160(Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG | Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.BEFORE_SWAP_RETURNS_DELTA_FLAG);
 
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    uint256 public _unit0;
+    /// @notice The terms that define the pool. They are read from the environment and cannot change afterwards.
+    struct Terms {
+        uint256 unit0;
+        uint256 unit1;
+        uint256 baseSpreadBps;
+        uint256 maxSpreadBps;
+        uint256 maxRebateBps;
+        uint256 halfPointWad;
+        uint256 minSideBps;
+        string shareName;
+        string shareSymbol;
+    }
 
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    uint256 public _unit1;
-
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    uint256 public _baseSpreadBps;
-
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    uint256 public _maxSpreadBps;
-
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    uint256 public _maxRebateBps;
-
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    uint256 public _halfPointWad;
-
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    uint256 public _minSideBps;
-
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    string public shareName;
-
-    /// @notice Set before deploying: this is part of what the pool is, and it cannot change afterwards.
-    string public shareSymbol;
-
+    /**
+     * @notice Reads the pool's terms from the environment.
+     * @dev `UNIT0` and `UNIT1` are `10 ** decimals` of each currency, `BASE_SPREAD_BPS`, `MAX_SPREAD_BPS` and
+     * `MAX_REBATE_BPS` are in basis points, `HALF_POINT_WAD` is an 18-decimal fraction and `MIN_SIDE_BPS` is in basis
+     * points. A missing variable reverts naming it, so a deployment can never fall back to zero.
+     */
+    function termsFromEnv() public view returns (Terms memory t) {
+        t.unit0 = vm.envUint("UNIT0");
+        t.unit1 = vm.envUint("UNIT1");
+        t.baseSpreadBps = vm.envUint("BASE_SPREAD_BPS");
+        t.maxSpreadBps = vm.envUint("MAX_SPREAD_BPS");
+        t.maxRebateBps = vm.envUint("MAX_REBATE_BPS");
+        t.halfPointWad = vm.envUint("HALF_POINT_WAD");
+        t.minSideBps = vm.envUint("MIN_SIDE_BPS");
+        t.shareName = vm.envString("SHARE_NAME");
+        t.shareSymbol = vm.envString("SHARE_SYMBOL");
+    }
 
     function run() external {
         IPoolManager manager = Chains.poolManager(block.chainid);
         require(address(manager) != address(0), "no Uniswap v4 PoolManager known for this chain");
 
         bytes memory creationCode = type(ReserveStableHook).creationCode;
-        bytes memory constructorArgs = abi.encode(manager, _unit0, _unit1, _baseSpreadBps, _maxSpreadBps, _maxRebateBps, _halfPointWad, _minSideBps, shareName, shareSymbol);
+        Terms memory t = termsFromEnv();
+        bytes memory constructorArgs = abi.encode(
+            manager, t.unit0, t.unit1, t.baseSpreadBps, t.maxSpreadBps, t.maxRebateBps, t.halfPointWad, t.minSideBps,
+            t.shareName, t.shareSymbol
+        );
 
         (address predicted, bytes32 salt) =
             HookMiner.find(Chains.CREATE2_DEPLOYER, FLAGS, creationCode, constructorArgs);
@@ -84,7 +93,10 @@ contract DeployReserveStable is Script {
         }
 
         vm.startBroadcast();
-        ReserveStableHook hook = new ReserveStableHook{salt: salt}(manager, _unit0, _unit1, _baseSpreadBps, _maxSpreadBps, _maxRebateBps, _halfPointWad, _minSideBps, shareName, shareSymbol);
+        ReserveStableHook hook = new ReserveStableHook{salt: salt}(
+            manager, t.unit0, t.unit1, t.baseSpreadBps, t.maxSpreadBps, t.maxRebateBps, t.halfPointWad, t.minSideBps,
+            t.shareName, t.shareSymbol
+        );
         vm.stopBroadcast();
 
         require(address(hook) == predicted, "mined address did not match the deployment");

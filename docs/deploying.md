@@ -18,6 +18,18 @@ This hook needs `0x2a88` in those bits, from claiming:
 export PRIVATE_KEY=0x...
 export RPC_URL=https://mainnet.base.org
 
+# The pool terms. They are constructor arguments, so they cannot change after deployment.
+# A missing one stops the script instead of deploying with a zero.
+export UNIT0=1000000                   # one whole currency0 (10 ** decimals0)
+export UNIT1=1000000000000000000       # one whole currency1
+export BASE_SPREAD_BPS=4
+export MAX_SPREAD_BPS=200
+export MAX_REBATE_BPS=196              # at most MAX_SPREAD_BPS - BASE_SPREAD_BPS
+export HALF_POINT_WAD=250000000000000000
+export MIN_SIDE_BPS=500
+export SHARE_NAME="Reserve Stable LP"
+export SHARE_SYMBOL="RSTBL-LP"
+
 # Dry run. Mines the salt, prints the address, sends nothing.
 forge script script/Deploy.s.sol --rpc-url $RPC_URL
 
