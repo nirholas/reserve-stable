@@ -21,22 +21,25 @@ contract DeployScriptTest is ForgeTest {
         script = new DeployReserveStable();
     }
 
-    function _setTerms() private {
-        vm.setEnv("UNIT0", "1000000");
-        vm.setEnv("UNIT1", "1000000000000000000");
-        vm.setEnv("BASE_SPREAD_BPS", "4");
-        vm.setEnv("MAX_SPREAD_BPS", "200");
-        vm.setEnv("MAX_REBATE_BPS", "196");
-        vm.setEnv("HALF_POINT_WAD", "250000000000000000");
-        vm.setEnv("MIN_SIDE_BPS", "500");
-        vm.setEnv("SHARE_NAME", "Reserve Stable LP");
-        vm.setEnv("SHARE_SYMBOL", "RSTBL-LP");
+    /// @dev `vm.setEnv` writes the process environment, which every test forge runs in parallel shares. Each test
+    /// therefore writes and reads its own prefixed names; only `test_aDeploymentReadsTheDocumentedNames` touches the
+    /// unprefixed ones. Reusing a prefix in two tests brings back the race this layout exists to prevent.
+    function _setTerms(string memory prefix) private {
+        vm.setEnv(string.concat(prefix, "UNIT0"), "1000000");
+        vm.setEnv(string.concat(prefix, "UNIT1"), "1000000000000000000");
+        vm.setEnv(string.concat(prefix, "BASE_SPREAD_BPS"), "4");
+        vm.setEnv(string.concat(prefix, "MAX_SPREAD_BPS"), "200");
+        vm.setEnv(string.concat(prefix, "MAX_REBATE_BPS"), "196");
+        vm.setEnv(string.concat(prefix, "HALF_POINT_WAD"), "250000000000000000");
+        vm.setEnv(string.concat(prefix, "MIN_SIDE_BPS"), "500");
+        vm.setEnv(string.concat(prefix, "SHARE_NAME"), "Reserve Stable LP");
+        vm.setEnv(string.concat(prefix, "SHARE_SYMBOL"), "RSTBL-LP");
     }
 
     /// @dev The terms read from the environment must construct a working hook carrying exactly those terms.
     function test_theScriptsTermsConstructAHook() public {
-        _setTerms();
-        DeployReserveStable.Terms memory t = script.termsFromEnv();
+        _setTerms("RS_TEST_HOOK_");
+        DeployReserveStable.Terms memory t = script.termsFromEnv("RS_TEST_HOOK_");
 
         ReserveStableHook hook = ReserveStableHook(
             deployHookTo(
@@ -69,9 +72,25 @@ contract DeployScriptTest is ForgeTest {
 
     /// @dev A missing term must stop the deployment rather than fall back to zero.
     function test_aMissingTermStopsTheDeployment() public {
-        _setTerms();
-        vm.setEnv("MAX_SPREAD_BPS", "");
+        _setTerms("RS_TEST_MISSING_");
+        vm.setEnv("RS_TEST_MISSING_MAX_SPREAD_BPS", "");
         vm.expectRevert();
-        script.termsFromEnv();
+        script.termsFromEnv("RS_TEST_MISSING_");
+    }
+
+    /// @dev `run()` reads the unprefixed names the README documents.
+    function test_aDeploymentReadsTheDocumentedNames() public {
+        _setTerms("");
+        DeployReserveStable.Terms memory t = script.termsFromEnv();
+
+        assertEq(t.unit0, 1e6);
+        assertEq(t.unit1, 1e18);
+        assertEq(t.baseSpreadBps, 4);
+        assertEq(t.maxSpreadBps, 200);
+        assertEq(t.maxRebateBps, 196);
+        assertEq(t.halfPointWad, 0.25e18);
+        assertEq(t.minSideBps, 500);
+        assertEq(t.shareName, "Reserve Stable LP");
+        assertEq(t.shareSymbol, "RSTBL-LP");
     }
 }

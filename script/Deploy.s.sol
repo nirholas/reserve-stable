@@ -58,15 +58,25 @@ contract DeployReserveStable is Script {
      * points. A missing variable reverts naming it, so a deployment can never fall back to zero.
      */
     function termsFromEnv() public view returns (Terms memory t) {
-        t.unit0 = vm.envUint("UNIT0");
-        t.unit1 = vm.envUint("UNIT1");
-        t.baseSpreadBps = vm.envUint("BASE_SPREAD_BPS");
-        t.maxSpreadBps = vm.envUint("MAX_SPREAD_BPS");
-        t.maxRebateBps = vm.envUint("MAX_REBATE_BPS");
-        t.halfPointWad = vm.envUint("HALF_POINT_WAD");
-        t.minSideBps = vm.envUint("MIN_SIDE_BPS");
-        t.shareName = vm.envString("SHARE_NAME");
-        t.shareSymbol = vm.envString("SHARE_SYMBOL");
+        return termsFromEnv("");
+    }
+
+    /**
+     * @notice Reads the pool's terms from environment variables whose names start with `prefix`, for example
+     * `TEST_UNIT0` for the prefix `TEST_`.
+     * @dev The process environment is shared by every test that forge runs in parallel, so each test reads its own
+     * prefixed names instead of racing the others on the unprefixed ones. A deployment uses the empty prefix.
+     */
+    function termsFromEnv(string memory prefix) public view returns (Terms memory t) {
+        t.unit0 = vm.envUint(string.concat(prefix, "UNIT0"));
+        t.unit1 = vm.envUint(string.concat(prefix, "UNIT1"));
+        t.baseSpreadBps = vm.envUint(string.concat(prefix, "BASE_SPREAD_BPS"));
+        t.maxSpreadBps = vm.envUint(string.concat(prefix, "MAX_SPREAD_BPS"));
+        t.maxRebateBps = vm.envUint(string.concat(prefix, "MAX_REBATE_BPS"));
+        t.halfPointWad = vm.envUint(string.concat(prefix, "HALF_POINT_WAD"));
+        t.minSideBps = vm.envUint(string.concat(prefix, "MIN_SIDE_BPS"));
+        t.shareName = vm.envString(string.concat(prefix, "SHARE_NAME"));
+        t.shareSymbol = vm.envString(string.concat(prefix, "SHARE_SYMBOL"));
     }
 
     function run() external {
