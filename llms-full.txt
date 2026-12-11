@@ -188,7 +188,7 @@ Needs `PRIVATE_KEY` and the pool terms in the environment (`UNIT0`, `UNIT1`, `BA
 
 ## Status
 
-**Unaudited.** Built on OpenZeppelin's `uniswap-hooks` base contracts and tested against a real `PoolManager` with 24 hook tests and 2 deploy-script tests. No third party has reviewed it. Read "where it does not help" above before putting money behind it.
+**Unaudited.** Built on OpenZeppelin's `uniswap-hooks` base contracts and tested against a real `PoolManager` with 26 hook tests, 3 deploy-script tests and a stateful invariant suite. No third party has reviewed it. Read "where it does not help" above before putting money behind it.
 
 Not affiliated with Uniswap Labs.
 
@@ -212,7 +212,7 @@ The tests say no: `test_aRoundTripLosesMoney` pushes the pool out of balance and
 
 ### How do I add and remove liquidity?
 
-Call the hook's `addLiquidity` and `removeLiquidity` (after approving both tokens to the hook). Deposits come in at the pool's current ratio and mint ERC-20 shares. The first deposit mints `sqrt(amount0 * amount1)` shares minus 1000 that stay locked in the hook. Adding or removing liquidity through the `PoolManager` reverts `LiquidityOnlyViaHook`.
+Call the hook's `addLiquidity` and `removeLiquidity` (after approving both tokens to the hook). Deposits come in at the pool's current ratio and mint ERC-20 shares. The first deposit mints `sqrt(amount0 * amount1)` shares minus 1000 that stay locked in the hook. Later deposits are trimmed to the reserve ratio, with the amounts taken rounded up so rounding never moves value from the providers already in to the one joining. Adding or removing liquidity through the `PoolManager` reverts `LiquidityOnlyViaHook`.
 
 ### Can one deployment serve several pools?
 
@@ -232,4 +232,4 @@ No. Nobody outside this repository has reviewed it. Read the contract, "Where it
 
 ### How do I deploy it and run the tests?
 
-`forge test` runs the suite (26 tests passed with Foundry 1.10.1 on 2026-12-10). To deploy, set `PRIVATE_KEY` and the nine pool terms listed above and run `forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast`. The script mines the CREATE2 salt for the `0x2a88` address bits.
+`forge test` runs the suite (30 tests passed with Foundry 1.10.1 on 2026-12-11). To deploy, set `PRIVATE_KEY` and the nine pool terms listed above and run `forge script script/Deploy.s.sol --rpc-url $RPC_URL --broadcast`. The script mines the CREATE2 salt for the `0x2a88` address bits.

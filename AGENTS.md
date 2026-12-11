@@ -34,7 +34,7 @@ No npm install is needed. Foundry is required for the contracts; Node is only us
 | Task | Command |
 |---|---|
 | build contracts | `forge build` |
-| test (26 tests) | `forge test` |
+| test (30 tests) | `forge test` |
 | build the site | `node web/build.mjs` |
 
 Run `forge test` before you consider a change finished. If a command fails on code you did not touch, say so in your report instead of skipping it.
